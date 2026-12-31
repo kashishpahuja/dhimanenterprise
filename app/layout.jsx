@@ -1,34 +1,30 @@
-import { Cormorant_Garamond, Montserrat } from "next/font/google";
+import { Geist } from "next/font/google";
 import "lenis/dist/lenis.css";
 import "./globals.css";
-
-const serif = Cormorant_Garamond({
-  subsets: ["latin"],
-  weight: ["400", "500"],
-  variable: "--serif",
-});
-
-const sans = Montserrat({
-  subsets: ["latin"],
-  weight: ["300", "500"],
-  variable: "--sans",
-});
-
+import SmoothScrollProvider from "./components/SmoothScrollProvider";
+import Navbar from "./components/Navbar";
+import Footer from "./components/Footer";
+import ScrollToTop from "./components/ScrollToTop";
+const geist = Geist({ subsets: ["latin"], variable: "--font-geist" });
 export const metadata = {
-  title: "Dhiman Enterprises | Coming soon",
-  description: "Architectural interiors and manufacturing. Our new website is coming soon.",
   metadataBase: new URL("https://dhimanenterprise.in"),
-  icons: {
-    icon: "/logo.png",
-    shortcut: "/logo.png",
-    apple: "/logo.png",
+  title: {
+    default: "Dhiman Enterprises | Architectural Interiors & Manufacturing",
+    template: "%s | Dhiman Enterprises",
   },
+  description: "Design, production, finishing and execution under one roof.",
 };
-
 export default function RootLayout({ children }) {
   return (
-    <html lang="en" className={`${serif.variable} ${sans.variable}`}>
-      <body>{children}</body>
+    <html lang="en" className={geist.variable}>
+      <body className="font-sans antialiased">
+        <SmoothScrollProvider>
+          <Navbar />
+          <main className="pt-20">{children}</main>
+          <Footer />
+          <ScrollToTop />
+        </SmoothScrollProvider>
+      </body>
     </html>
   );
 }
