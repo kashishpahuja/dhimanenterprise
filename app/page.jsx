@@ -7,7 +7,7 @@ import { ScrollTrigger } from "gsap/ScrollTrigger";
 
 // Contact details
 const CONTACT_EMAIL = "dhimanjahanvi2@gmail.com";
-const CONTACT_PHONES = ["981449546", "9041709546"];
+const CONTACT_PHONES = ["9814409546", "9041709546"];
 
 // Stock placeholders: replace with your own project photos in /public
 const img = (id) =>
@@ -24,10 +24,10 @@ const SERVICES = [
   "Customised furniture",
   "Interior fit-outs",
   "Decorative ceilings",
-  "Precision CNC machining",
+  "Precision CNC Routing & Machining",
   "Metal fabrication",
-  "Powder coating",
-  "Acrylic fabrication",
+  "In-house Powder Coating",
+  "Acrylic & Engineered Stone Fabrication",
   "Engineered stone",
 ];
 
