@@ -20,7 +20,7 @@ export default function RootLayout({ children }) {
       <body className="font-sans antialiased">
         <SmoothScrollProvider>
           <Navbar />
-          <main className="pt-20">{children}</main>
+          <main className="pt-20 overflow-hidden">{children}</main>
           <Footer />
           <ScrollToTop />
         </SmoothScrollProvider>

@@ -6,10 +6,10 @@ import { img } from "../lib/data";
 import FogCanvas from "./FogCanvas";
 
 const SPOTS = [
-  { label: "Decorative Ceilings", left: 50, top: 18, yaw: 0.14 },
-  { label: "Architectural Woodwork", left: 20, top: 48, yaw: 0.36 },
-  { label: "Customised Furniture", left: 62, top: 72, yaw: 0.64 },
-  { label: "Engineered Stone", left: 82, top: 58, yaw: 0.88 },
+  { label: "Decorative Ceilings", left: 50, top: 18 },
+  { label: "Architectural Woodwork", left: 20, top: 48 },
+  { label: "Customised Furniture", left: 62, top: 72 },
+  { label: "Engineered Stone", left: 82, top: 58 },
 ];
 
 const PRESETS = [
@@ -34,76 +34,148 @@ export default function SpatialViewShowcase() {
 
   const viewRef = useRef(null);
   const trackRef = useRef(null);
-  const dragRef = useRef({ active: false, lastX: 0, pointerId: null });
+  const dragRef = useRef({ active: false, lastX: 0, lastT: 0, pointerId: null });
   const offsetRef = useRef(0);
+  const velRef = useRef(0);
   const periodRef = useRef(0);
+  const rafRef = useRef(0);
+  const visibleRef = useRef(false);
 
   const measurePeriod = useCallback(() => {
     const track = trackRef.current;
     if (!track) return 0;
-    // Two identical 2-tile seamless loops sit inside the track.
     const half = track.scrollWidth / 2;
     periodRef.current = half;
     return half;
   }, []);
 
+  const syncTransform = useCallback((nextOffset) => {
+    const period = periodRef.current;
+    const wrapped = period ? wrapOffset(nextOffset, period) : nextOffset;
+    offsetRef.current = wrapped;
+    if (trackRef.current) {
+      trackRef.current.style.transform = `translate3d(${wrapped}px,0,0)`;
+    }
+    return wrapped;
+  }, []);
+
+  const stopInertia = useCallback(() => {
+    if (rafRef.current) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = 0;
+    }
+  }, []);
+
+  const startInertia = useCallback(() => {
+    stopInertia();
+    const step = () => {
+      if (!visibleRef.current || dragRef.current.active) {
+        rafRef.current = 0;
+        return;
+      }
+      velRef.current *= 0.94;
+      if (Math.abs(velRef.current) < 0.25) {
+        velRef.current = 0;
+        rafRef.current = 0;
+        setOffset(offsetRef.current);
+        return;
+      }
+      syncTransform(offsetRef.current + velRef.current);
+      rafRef.current = requestAnimationFrame(step);
+    };
+    rafRef.current = requestAnimationFrame(step);
+  }, [stopInertia, syncTransform]);
+
   useEffect(() => {
+    const view = viewRef.current;
+    if (!view) return;
+
     const period = measurePeriod();
     if (period && offsetRef.current === 0) {
-      const start = -period * 0.25;
-      offsetRef.current = start;
+      const start = syncTransform(-period * 0.25);
       setOffset(start);
     }
+
     const ro = new ResizeObserver(() => {
       const nextPeriod = measurePeriod();
       if (nextPeriod) {
-        const wrapped = wrapOffset(offsetRef.current, nextPeriod);
-        offsetRef.current = wrapped;
+        const wrapped = syncTransform(offsetRef.current);
         setOffset(wrapped);
       }
     });
-    if (viewRef.current) ro.observe(viewRef.current);
-    return () => ro.disconnect();
-  }, [measurePeriod]);
+    ro.observe(view);
+
+    const io = new IntersectionObserver(
+      ([entry]) => {
+        visibleRef.current = entry.isIntersecting;
+        if (!entry.isIntersecting) {
+          stopInertia();
+        } else if (Math.abs(velRef.current) >= 0.25 && !dragRef.current.active) {
+          startInertia();
+        }
+      },
+      { threshold: 0.05 }
+    );
+    io.observe(view);
+
+    return () => {
+      ro.disconnect();
+      io.disconnect();
+      stopInertia();
+    };
+  }, [measurePeriod, startInertia, stopInertia, syncTransform]);
 
   const applyDelta = useCallback(
     (delta, smoothGlide = false) => {
+      stopInertia();
+      velRef.current = 0;
       const period = periodRef.current || measurePeriod();
       if (!period) return;
       setGlide(smoothGlide);
-      const next = wrapOffset(offsetRef.current + delta, period);
-      offsetRef.current = next;
+      const next = syncTransform(offsetRef.current + delta);
       setOffset(next);
     },
-    [measurePeriod]
+    [measurePeriod, stopInertia, syncTransform]
   );
 
   const goToPreset = (fraction) => {
+    stopInertia();
+    velRef.current = 0;
     const view = viewRef.current;
     const period = periodRef.current || measurePeriod();
     if (!view || !period) return;
-    const cycleWidth = period / 2; // One full 360° (2-tile mirrored) loop
+    const cycleWidth = period / 2;
     const target = -(fraction * cycleWidth) + view.clientWidth * 0.15;
     setSpot(null);
     setGlide(true);
-    const wrapped = wrapOffset(target, period);
-    offsetRef.current = wrapped;
+    const wrapped = syncTransform(target);
     setOffset(wrapped);
   };
 
   const onPointerDown = (e) => {
     if (e.target.closest("button")) return;
+    stopInertia();
+    velRef.current = 0;
     measurePeriod();
-    dragRef.current = { active: true, lastX: e.clientX, pointerId: e.pointerId };
+    dragRef.current = {
+      active: true,
+      lastX: e.clientX,
+      lastT: performance.now(),
+      pointerId: e.pointerId,
+    };
     setGlide(false);
     e.currentTarget.setPointerCapture(e.pointerId);
   };
 
   const onPointerMove = (e) => {
     if (!dragRef.current.active) return;
-    const dx = e.clientX - dragRef.current.lastX;
+    const now = performance.now();
+    const dt = Math.max(now - dragRef.current.lastT, 1);
+    const dx = (e.clientX - dragRef.current.lastX) * 1.15;
+    velRef.current = (dx / dt) * 16;
     dragRef.current.lastX = e.clientX;
-    applyDelta(dx * 1.15, false);
+    dragRef.current.lastT = now;
+    syncTransform(offsetRef.current + dx);
   };
 
   const endDrag = (e) => {
@@ -115,13 +187,17 @@ export default function SpatialViewShowcase() {
     } catch {
       // Ignore if already released
     }
-    dragRef.current = { active: false, lastX: 0, pointerId: null };
+    dragRef.current = { active: false, lastX: 0, lastT: 0, pointerId: null };
+    setOffset(offsetRef.current);
+    if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      startInertia();
+    }
   };
 
   return (
     <section
       aria-labelledby="spatial-heading"
-      className="relative left-1/2 w-screen -translate-x-1/2 overflow-x-clip py-16 md:py-24"
+      className="relative left-1/2 w-screen -translate-x-1/2 overflow-x-clip py-16 md:py-24 overflow-hidden"
     >
       <div className="mx-auto max-w-[1440px] px-4 md:px-12 lg:px-24 xl:px-40">
         <div className="flex flex-col items-center text-center">
@@ -160,7 +236,7 @@ export default function SpatialViewShowcase() {
         </div>
       </div>
 
-      <div className="mx-auto mt-8 max-w-[1920px] px-0 sm:px-4 md:px-12 lg:px-24 xl:px-40">
+      <div className="mx-auto mt-8 w-full px-0 overflow-hidden">
         <div
           ref={viewRef}
           tabIndex={0}
@@ -180,7 +256,7 @@ export default function SpatialViewShowcase() {
           onPointerMove={onPointerMove}
           onPointerUp={endDrag}
           onPointerCancel={endDrag}
-          className="relative h-[min(78svh,760px)] min-h-[440px] w-full cursor-grab touch-pan-y select-none overflow-hidden rounded-none bg-neutral-900 active:cursor-grabbing sm:rounded-3xl"
+          className="relative h-[min(78svh,760px)] min-h-[440px] w-full cursor-grab touch-pan-y select-none overflow-hidden rounded-none bg-neutral-950 active:cursor-grabbing sm:rounded-3xl"
         >
           {/* Seamless 360° mirrored loop (2 identical cycles) */}
           <div
@@ -198,7 +274,7 @@ export default function SpatialViewShowcase() {
                 {[0, 1].map((mirrorIdx) => (
                   <div
                     key={mirrorIdx}
-                    className="relative h-full w-[140vw] shrink-0 sm:w-[115vw] lg:w-[92vw]"
+                    className="relative h-full w-[140vw] shrink-0 overflow-hidden sm:w-[115vw] lg:w-[92vw]"
                   >
                     <img
                       src={PANO_SRC}
@@ -206,12 +282,19 @@ export default function SpatialViewShowcase() {
                       draggable={false}
                       loading="eager"
                       decoding="async"
-                      className="h-full w-full object-cover transition-[filter] duration-1000 ease-out"
+                      className="h-full w-full object-cover"
                       style={{
                         transform: mirrorIdx ? "scaleX(-1)" : "none",
-                        filter: night
-                          ? "brightness(0.72) contrast(1.08) saturate(0.92)"
-                          : "brightness(1.04) contrast(0.98) saturate(1.06)",
+                      }}
+                    />
+
+                    {/* Subtle cylindrical depth curve: recedes slightly at left/right edges */}
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-0"
+                      style={{
+                        background:
+                          "linear-gradient(90deg, rgba(10,12,16,0.42) 0%, rgba(10,12,16,0.08) 18%, rgba(10,12,16,0) 50%, rgba(10,12,16,0.08) 82%, rgba(10,12,16,0.42) 100%)",
                       }}
                     />
 
@@ -242,28 +325,33 @@ export default function SpatialViewShowcase() {
             ))}
           </div>
 
-          {/* Natural Daylight Grading (cool zenith skylight + soft warm bounce) */}
+          {/* Center-deep 360° lens vignette (keeps center crisp, pulls edges back) */}
           <div
             aria-hidden="true"
-            className={`pointer-events-none absolute inset-0 z-10 transition-opacity duration-1000 ${
-              night ? "opacity-0" : "opacity-100"
-            }`}
-          >
-            <div className="absolute inset-0 bg-gradient-to-b from-sky-100/35 via-transparent to-stone-900/20" />
-            <div className="absolute inset-0 bg-[radial-gradient(circle_at_72%_18%,rgba(255,248,231,0.45),transparent_52%)]" />
-          </div>
+            className="pointer-events-none absolute inset-0 z-10"
+            style={{
+              background:
+                "radial-gradient(ellipse 68% 62% at 50% 50%, rgba(0,0,0,0) 52%, rgba(9,11,15,0.28) 84%, rgba(9,11,15,0.62) 100%)",
+              boxShadow: "inset 0 0 90px rgba(0, 0, 0, 0.35)",
+            }}
+          />
 
-          {/* Natural Evening / Dusk Grading (slate blue ambient + warm cove lamps) */}
+          {/* Subtle daylight/evening exposure & color-temperature shift (no fake neon/indigo blobs) */}
           <div
             aria-hidden="true"
-            className={`pointer-events-none absolute inset-0 z-10 transition-opacity duration-1000 ${
-              night ? "opacity-100" : "opacity-0"
-            }`}
-          >
-            <div className="absolute inset-0 bg-gradient-to-b from-slate-950/55 via-slate-900/25 to-neutral-950/65" />
-            <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_50%_32%,rgba(251,191,114,0.28),transparent_58%)]" />
-            <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_22%_68%,rgba(245,158,11,0.22),transparent_42%)]" />
-          </div>
+            className="pointer-events-none absolute inset-0 z-10 transition-all duration-1000 ease-out"
+            style={{
+              backdropFilter: night
+                ? "brightness(0.76) contrast(1.06) saturate(0.9)"
+                : "brightness(1.02) contrast(0.99) saturate(1.03)",
+              WebkitBackdropFilter: night
+                ? "brightness(0.76) contrast(1.06) saturate(0.9)"
+                : "brightness(1.02) contrast(0.99) saturate(1.03)",
+              backgroundColor: night
+                ? "rgba(18, 24, 34, 0.24)"
+                : "rgba(255, 250, 242, 0.04)",
+            }}
+          />
 
           <FogCanvas night={night} />
 
